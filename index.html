@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Painel Hoteleiro • Sistema</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-database-compat.js"></script>
+
+    <style>
+        /* Estilos adicionais para o fluxo de Login/Registro */
+        .input-wrapper { position: relative; display: flex; align-items: center; }
+        .input-wrapper input { width: 100%; padding-right: 40px; }
+        .toggle-password-btn {
+            position: absolute; right: 10px; background: none; border: none; 
+            cursor: pointer; color: #666; font-size: 1rem;
+        }
+        .toggle-password-btn:hover { color: #000; }
+        /* NOVOS ESTILOS DE AUTENTICAÇÃO */
+        .switch-form-link {
+            display: block;
+            margin-top: 15px;
+            text-align: center;
+            font-size: 0.9em;
+            color: #007bff;
+            cursor: pointer;
+            text-decoration: none;
+        }
+        .switch-form-link:hover {
+            text-decoration: underline;
+        }
+        .login-page {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            width: 100%;
+            background: linear-gradient(135deg, #007bff, #0056b3);
+        }
+        /* Estilos para o formulário de Serviço (4 colunas) */
+        .form-service-grid {
+            display: grid;
+            /* ATUALIZADO: 3 colunas, mais espaço para o nome do serviço */
+            grid-template-columns: 1fr 2fr 1fr; 
+            gap: 20px;
+        }
+        /* Detalhes ocupa todas as colunas */
+        .form-service-grid .input-group:nth-child(4) { 
+            grid-column: span 3;
+        }
+        /* Estilo para o filtro acima da tabela */
+        .filter-bar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 15px;
+            padding: 10px;
+            background: #f8f9fa;
+            border-radius: 5px;
+            border: 1px solid #e9ecef;
+        }
+        .filter-bar label {
+            font-weight: 600;
+            color: #495057;
+        }
+        .filter-bar select {
+            padding: 8px;
+            border: 1px solid #ced4da;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+
+        <div v-if="!isLoggedIn" class="auth-container-wrapper">
+            
+            <div v-if="!isRegisteringAdmin && !isRegisteringCamareira" class="login-page">
+                <div class="login-container">
+                    <h2 class="login-title">Acesso ao Painel</h2>
+                    <form @submit.prevent="handleLogin">
+                        <div class="input-group">
+                            <label for="login-email"><i class="fas fa-envelope"></i> E-mail</label>
+                            <input type="email" id="login-email" v-model="loginEmail" required placeholder="seu@email.com">
+                        </div>
+                        <div class="input-group">
+                            <label for="login-password"><i class="fas fa-lock"></i> Senha</label>
+                            <input type="password" id="login-password" v-model="loginPassword" required placeholder="••••••••">
+                        </div>
+                        <p v-if="authError" class="error-message">{{ authError }}</p>
+                        <button type="submit" class="button-primary" :disabled="isLoggingIn">
+                            <i class="fas fa-sign-in-alt"></i> 
+                            {{ isLoggingIn ? 'Entrando...' : 'Entrar' }}
+                        </button>
+                    </form>
+                    <p class="switch-form-link" @click="isRegisteringAdmin = true; authError = ''">
+                        <i class="fas fa-user-plus"></i> Cadastrar Novo Administrador
+                    </p>
+                    <p class="switch-form-link" @click="isRegisteringCamareira = true; authError = ''; resetForm('Camareiras')">
+                        <i class="fas fa-broom"></i> Cadastrar Nova Camareira (Autocadastro)
+                    </p>
+                </div>
+            </div>
+
+            <div v-else-if="isRegisteringAdmin" class="login-page">
+                <div class="login-container">
+                    <h2 class="login-title">Cadastro de Administrador (Proprietário)</h2>
+                    <form @submit.prevent="handleRegisterAdmin">
+                        <div class="input-group">
+                            <label for="register-email"><i class="fas fa-envelope"></i> E-mail</label>
+                            <input type="email" id="register-email" v-model="registerEmail" required placeholder="seu@email.com">
+                        </div>
+                        <div class="input-group">
+                            <label for="register-password"><i class="fas fa-lock"></i> Senha (mín. 6)</label>
+                            <input type="password" id="register-password" v-model="registerPassword" required placeholder="••••••••">
+                        </div>
+                        <p v-if="authError" class="error-message">{{ authError }}</p>
+                        <button type="submit" class="button-success" :disabled="isLoggingIn">
+                            <i class="fas fa-user-plus"></i> 
+                            {{ isLoggingIn ? 'Registrando...' : 'Registrar' }}
+                        </button>
+                    </form>
+                    <p class="switch-form-link" @click="isRegisteringAdmin = false; authError = ''">
+                        <i class="fas fa-sign-in-alt"></i> Voltar para Login
+                    </p>
+                </div>
+            </div>
+
+            <div v-else-if="isRegisteringCamareira" class="login-page camareira-register-page">
+                <div class="login-container">
+                    <h2 class="login-title">Autocadastro de Camareira</h2>
+                    <form @submit.prevent="handleRegisterCamareira" class="data-form">
+                        <div class="input-group">
+                            <label for="c-nome"><i class="fas fa-user"></i> Nome Completo</label>
+                            <input type="text" id="c-nome" v-model="newCamareira.nome" required>
+                        </div>
+                        <div class="input-group">
+                            <label for="c-email"><i class="fas fa-envelope"></i> Email</label>
+                            <input type="email" id="c-email" v-model="newCamareira.email" required>
+                        </div>
+                        <div class="input-group">
+                            <label for="c-whatsapp"><i class="fab fa-whatsapp"></i> WhatsApp</label>
+                            <input type="tel" id="c-whatsapp" v-model="newCamareira.whatsapp" maxlength="15" @input="applyMask('phone', 'newCamareira')" placeholder="(99) 99999-9999">
+                        </div>
+                        <div class="input-group">
+                            <label for="c-senha"><i class="fas fa-key"></i> Senha</label>
+                            <div class="input-wrapper">
+                                <input :type="showCamareiraPassword ? 'text' : 'password'" id="c-senha" v-model="newCamareira.senha" required placeholder="Mínimo 6 caracteres">
+                                <button type="button" class="toggle-password-btn" @click="togglePasswordVisibility('Camareiras')">
+                                    <i :class="showCamareiraPassword ? 'fas fa-eye-slash' : 'fas fa-eye'"></i>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <p v-if="authError" class="error-message">{{ authError }}</p>
+                        <button type="submit" class="button-success" :disabled="isLoggingIn">
+                            <i class="fas fa-broom"></i> 
+                            {{ isLoggingIn ? 'Registrando...' : 'Cadastrar Camareira' }}
+                        </button>
+                    </form>
+                    <p class="switch-form-link" @click="isRegisteringCamareira = false; authError = ''">
+                        <i class="fas fa-sign-in-alt"></i> Voltar para Login
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <div v-else class="dashboard-layout">
+            
+            <nav :class="['sidebar', {'open': isSidebarOpen}]">
+                <div class="close-btn" @click="toggleSidebar">
+                    <i class="fas fa-times"></i>
+                </div>
+                <div class="logo">Painel Hoteleiro </div>
+                
+                <div class="menu">
+                    <button :class="{'active': currentSection === 'Dashboard'}" 
+                            @click="currentSection = 'Dashboard'; closeSidebar()">
+                        <i class="fas fa-chart-line"></i> Dashboard
+                    </button>
+                    <button :class="{'active': currentSection === 'Hospedes'}" 
+                            @click="currentSection = 'Hospedes'; currentData = 'Hospedes'; dataView = true; resetForm('Hospedes'); closeSidebar()">
+                        <i class="fas fa-bed"></i> Hóspedes
+                    </button>
+                    <button :class="{'active': currentSection === 'Camareiras'}" 
+                            @click="currentSection = 'Camareiras'; currentData = 'Camareiras'; dataView = true; resetForm('Camareiras'); closeSidebar()">
+                        <i class="fas fa-broom"></i> Camareiras
+                    </button>
+                    <button :class="{'active': currentSection === 'Servicos'}" 
+                            @click="currentSection = 'Servicos'; currentData = 'Servicos'; dataView = true; resetForm('Servicos'); closeSidebar()">
+                        <i class="fas fa-bell-concierge"></i> Serviços
+                    </button>
+                </div>
+
+                <button class="logout-btn" @click="logout">
+                    <i class="fas fa-sign-out-alt"></i> Sair
+                </button>
+            </nav>
+
+            <div v-if="isSidebarOpen" class="overlay" @click="closeSidebar"></div>
+
+            <main class="main-content">
+                
+                <header class="header">
+                    <button class="menu-toggle" @click="toggleSidebar">
+                        <i class="fas fa-bars"></i>
+                    </button>
+                    <h1>{{ currentSection }}</h1>
+                    <div class="user-info">
+                        <i class="fas fa-user-circle"></i>
+                        <span>{{ user.email || 'Usuário' }}</span>
+                    </div>
+                </header>
+
+                <div v-if="feedbackMessage" :class="['feedback-box', feedbackType]">
+                    <p>{{ feedbackMessage }}</p>
+                    <button @click="feedbackMessage = ''" class="close-feedback"><i class="fas fa-times"></i></button>
+                </div>
+
+                <section class="content-section">
+                    
+                    <div v-if="currentSection === 'Dashboard'" class="dashboard-cards">
+                        <div class="card stat-card primary">
+                            <h3>Total de Hóspedes</h3> 
+                            <p class="stat-value">{{ numHospedes }}</p>
+                            <i class="fas fa-users card-icon"></i>
+                        </div>
+                        <div class="card stat-card success">
+                            <h3>Ocupação</h3>
+                            <p class="stat-value">{{ ocupacaoPercentual.toFixed(0) }}%</p>
+                            <div class="progress-bar-container">
+                                <div class="progress-bar" :style="{ width: ocupacaoPercentual + '%' }"></div>
+                            </div>
+                        </div>
+                        <div class="card stat-card info">
+                            <h3>Camareiras (Manhã)</h3>
+                            <p class="stat-value">{{ camareirasPorTurno['Manhã'] }}</p>
+                            <i class="fas fa-sun card-icon"></i>
+                        </div>
+                        <div class="card stat-card secondary">
+                            <h3>Total de Serviços</h3>
+                            <p class="stat-value">{{ numServicos }}</p>
+                            <i class="fas fa-bell-concierge card-icon"></i>
+                        </div>
+                        <div class="card stat-card warning">
+                            <h3>Últimos Check-ins</h3>
+                            <ul class="latest-list">
+                                <li v-for="h in latestHospedes" :key="h.id">
+                                    {{ h.nome }} (Quarto {{ h.quarto }})
+                                </li>
+                                <li v-if="latestHospedes.length === 0">Nenhum check-in recente.</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <div v-if="currentSection === 'Hospedes' || currentSection === 'Camareiras' || currentSection === 'Servicos'">
+                        
+                        <div class="actions-bar">
+                            <button class="button-primary" @click="dataView = true; resetForm(currentData)">
+                                <i class="fas fa-list"></i> Mostrar Lista
+                            </button>
+                            <button class="button-success" @click="dataView = false; resetForm(currentData)">
+                                <i class="fas fa-plus-circle"></i> Cadastrar Novo(a)
+                            </button>
+                        </div>
+                        
+                        <section v-if="dataView">
+                            
+                            <div v-if="currentData === 'Hospedes'" class="data-table-container">
+                                <h2>Lista de Hóspedes ({{ numHospedes }})</h2>
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Nome</th>
+                                            <th>CPF</th>
+                                            <th>Quarto</th>
+                                            <th>Check-in</th>
+                                            <th>Email</th>
+                                            <th>WhatsApp</th>
+                                            <th>Ações</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr v-for="h in hospedes" :key="h.id">
+                                            <td>{{ h.nome }}</td>
+                                            <td>{{ h.cpf }}</td>
+                                            <td>{{ h.quarto }}</td>
+                                            <td>{{ formatDate(h.checkin) }}</td>
+                                            <td>{{ h.email }}</td>
+                                            <td>
+                                                <a :href="'https://wa.me/55' + (h.whatsapp ? h.whatsapp.replace(/\D/g, '') : '')" target="_blank" v-if="h.whatsapp">
+                                                    {{ h.whatsapp }}
+                                                </a>
+                                            </td>
+                                            <td class="action-buttons">
+                                                <button class="btn-edit" @click="editItem('Hospedes', h)"><i class="fas fa-edit"></i></button>
+                                                <button class="btn-danger" @click="deleteItem('Hospedes', h)"><i class="fas fa-trash"></i></button>
+                                            </td>
+                                        </tr>
+                                        <tr v-if="hospedes.length === 0">
+                                            <td colspan="7" class="no-data">Nenhum hóspede cadastrado.</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <div v-if="currentData === 'Camareiras'" class="data-table-container">
+                                <h2>Lista de Camareiras ({{ camareiras.length }})</h2>
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Nome</th>
+                                            <th>Status</th>
+                                            <th>Email</th>
+                                            <th>WhatsApp</th>
+                                            <th>Ações</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr v-for="c in camareiras" :key="c.id">
+                                            <td>{{ c.nome }}</td>
+                                            <td><span :class="['tag', c.status === 'Ativa' ? 'success' : 'danger']">{{ c.status }}</span></td>
+                                            <td>{{ c.email }}</td>
+                                            <td>
+                                                <a :href="'https://wa.me/55' + (c.whatsapp ? c.whatsapp.replace(/\D/g, '') : '')" target="_blank" v-if="c.whatsapp">
+                                                    {{ c.whatsapp }}
+                                                </a>
+                                            </td>
+                                            <td class="action-buttons">
+                                                <button class="btn-edit" @click="editItem('Camareiras', c)"><i class="fas fa-edit"></i></button>
+                                                <button class="btn-danger" @click="deleteItem('Camareiras', c)"><i class="fas fa-trash"></i></button>
+                                            </td>
+                                        </tr>
+                                        <tr v-if="camareiras.length === 0">
+                                            <td colspan="5" class="no-data">Nenhuma camareira cadastrada.</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            
+                            <div v-if="currentData === 'Servicos'" class="data-table-container">
+                                <h2>Lista de Serviços ({{ servicos.length }})</h2>
+                                
+                                <div class="filter-bar">
+                                    <label for="filter-tipo"><i class="fas fa-filter"></i> Filtrar por Tipo:</label>
+                                    <select id="filter-tipo" v-model="filterServicoTipo">
+                                        <option value="Todos">Todos</option>
+                                        <option value="Limpeza">Limpeza</option>
+                                        <option value="Manutenção">Manutenção</option>
+                                    </select>
+                                </div>
+                                
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>TIPO</th>
+                                            <th>NOME</th>
+                                            <th>DATA</th>
+                                            <th>DETALHES</th>
+                                            <th>SOLICITAÇÃO</th>
+                                            <th>AÇÕES</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr v-for="s in filteredServicos" :key="s.id">
+                                            <td><span :class="['tag', s.tipo === 'Limpeza' ? 'primary' : 'warning']">{{ s.tipo }}</span></td>
+                                            <td>{{ s.nome_servico }}</td>
+                                            <td>{{ formatDate(s.data) }}</td>
+                                            <td>{{ s.detalhes || 'N/A' }}</td>
+                                            <td>{{ formatDateTime(s.data_solicitacao) }}</td>
+                                            <td class="action-buttons">
+                                                <button class="btn-edit" @click="editItem('Servicos', s)"><i class="fas fa-edit"></i></button>
+                                                <button class="btn-danger" @click="deleteItem('Servicos', s)"><i class="fas fa-trash"></i></button>
+                                            </td>
+                                        </tr>
+                                        <tr v-if="filteredServicos.length === 0">
+                                            <td colspan="6" class="no-data">Nenhum serviço encontrado.</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            </section>
+
+                        <section v-else>
+                            
+                            <div v-if="currentData === 'Hospedes'">
+                                <h2>{{ newHospede.id ? 'Editar Hóspede' : 'Cadastrar Novo Hóspede' }}</h2>
+                                <form @submit.prevent="submitForm('Hospedes')" class="data-form">
+                                    <div class="form-grid">
+                                        <div class="input-group">
+                                            <label for="h-nome"><i class="fas fa-user"></i> Nome Completo</label>
+                                            <input type="text" id="h-nome" v-model="newHospede.nome" required>
+                                        </div>
+                                        <div class="input-group">
+                                            <label for="h-cpf"><i class="fas fa-id-card"></i> CPF</label>
+                                            <input type="text" id="h-cpf" v-model="newHospede.cpf" maxlength="14" @input="applyMask('cpf', 'newHospede')" required placeholder="000.000.000-00">
+                                        </div>
+                                        <div class="input-group">
+                                            <label for="h-quarto"><i class="fas fa-door-closed"></i> Quarto</label>
+                                            <input type="number" id="h-quarto" v-model.number="newHospede.quarto" min="1" max="20" required>
+                                        </div>
+                                        <div class="input-group">
+                                            <label for="h-checkin"><i class="fas fa-calendar-alt"></i> Data Check-in</label>
+                                            <input type="date" id="h-checkin" v-model="newHospede.checkin" required>
+                                        </div>
+                                        <div class="input-group">
+                                            <label for="h-email"><i class="fas fa-envelope"></i> Email</label>
+                                            <input type="email" id="h-email" v-model="newHospede.email" required>
+                                        </div>
+                                        <div class="input-group">
+                                            <label for="h-whatsapp"><i class="fab fa-whatsapp"></i> WhatsApp</label>
+                                            <input type="tel" id="h-whatsapp" v-model="newHospede.whatsapp" maxlength="15" @input="applyMask('phone', 'newHospede')" placeholder="(99) 99999-9999">
+                                        </div>
+                                        <div class="input-group">
+                                            <label for="h-senha"><i class="fas fa-key"></i> Senha <small v-if="newHospede.id">(Vazio mantém a antiga)</small></label>
+                                            <div class="input-wrapper">
+                                                <input :type="showHospedePassword ? 'text' : 'password'" id="h-senha" v-model="newHospede.senha" :required="!newHospede.id" placeholder="Mínimo 6 caracteres">
+                                                <button type="button" class="toggle-password-btn" @click="togglePasswordVisibility('Hospedes')">
+                                                    <i :class="showHospedePassword ? 'fas fa-eye-slash' : 'fas fa-eye'"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div class="input-group">
+                                            <label for="h-endereco_predio"><i class="fas fa-map-marker-alt"></i> Endereço (Prédio)</label>
+                                            <input type="text" id="h-endereco_predio" v-model="newHospede.endereco_predio">
+                                        </div>
+                                        <div class="input-group">
+                                            <label for="h-apartamento"><i class="fas fa-building"></i> Apartamento</label>
+                                            <input type="text" id="h-apartamento" v-model="newHospede.apartamento">
+                                        </div>
+                                        <div class="input-group">
+                                            <label for="h-unidade"><i class="fas fa-cube"></i> Unidade</label>
+                                            <input type="text" id="h-unidade" v-model="newHospede.unidade">
+                                        </div>
+                                    </div>
+                                    <div class="form-actions">
+                                        <button type="submit" class="button-primary">
+                                            <i class="fas fa-save"></i> {{ newHospede.id ? 'Atualizar' : 'Cadastrar' }}
+                                        </button>
+                                        <button type="button" class="btn-danger" @click="resetForm('Hospedes')">
+                                            <i class="fas fa-eraser"></i> Limpar
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+
+                            <div v-if="currentData === 'Camareiras'">
+                                <h2>{{ newCamareira.id ? 'Editar Camareira' : 'Cadastrar Nova Camareira' }}</h2>
+                                <form @submit.prevent="submitForm('Camareiras')" class="data-form">
+                                    <div class="form-grid">
+                                        <div class="input-group">
+                                            <label for="c-nome"><i class="fas fa-user"></i> Nome Completo</label>
+                                            <input type="text" id="c-nome" v-model="newCamareira.nome" required>
+                                        </div>
+                                        <div class="input-group">
+                                            <label for="c-status"><i class="fas fa-check-circle"></i> Status</label>
+                                            <select id="c-status" v-model="newCamareira.status" required>
+                                                <option>Ativa</option>
+                                                <option>Férias</option>
+                                                <option>Afastada</option>
+                                            </select>
+                                        </div>
+                                        <div class="input-group">
+                                            <label for="c-email"><i class="fas fa-envelope"></i> Email</label>
+                                            <input type="email" id="c-email" v-model="newCamareira.email" required>
+                                        </div>
+                                        <div class="input-group">
+                                            <label for="c-whatsapp"><i class="fab fa-whatsapp"></i> WhatsApp</label>
+                                            <input type="tel" id="c-whatsapp" v-model="newCamareira.whatsapp" maxlength="15" @input="applyMask('phone', 'newCamareira')" placeholder="(99) 99999-9999">
+                                        </div>
+                                        <div class="input-group">
+                                            <label for="c-senha"><i class="fas fa-key"></i> Senha <small v-if="newCamareira.id">(Vazio mantém a antiga)</small></label>
+                                            <div class="input-wrapper">
+                                                <input :type="showCamareiraPassword ? 'text' : 'password'" id="c-senha" v-model="newCamareira.senha" :required="!newCamareira.id" placeholder="Mínimo 6 caracteres">
+                                                <button type="button" class="toggle-password-btn" @click="togglePasswordVisibility('Camareiras')">
+                                                    <i :class="showCamareiraPassword ? 'fas fa-eye-slash' : 'fas fa-eye'"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="form-actions">
+                                        <button type="submit" class="button-primary">
+                                            <i class="fas fa-save"></i> {{ newCamareira.id ? 'Atualizar' : 'Cadastrar' }}
+                                        </button>
+                                        <button type="button" class="btn-danger" @click="resetForm('Camareiras')">
+                                            <i class="fas fa-eraser"></i> Limpar
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                            
+                            <div v-if="currentData === 'Servicos'">
+                                <h2>{{ newServico.id ? 'Editar Serviço' : 'Cadastrar Novo Serviço' }}</h2>
+                                <form @submit.prevent="submitForm('Servicos')" class="data-form">
+                                    <div class="form-service-grid">
+                                        
+                                        <div class="input-group">
+                                            <label for="s-tipo"><i class="fas fa-tags"></i> Tipo</label>
+                                            <select id="s-tipo" v-model="newServico.tipo" required>
+                                                <option value="Limpeza">Limpeza</option>
+                                                <option value="Manutenção">Manutenção</option>
+                                            </select>
+                                        </div>
+
+                                        <div class="input-group">
+                                            <label for="s-nome"><i class="fas fa-list-ul"></i> Total de Hospedes</label>
+                                            <input type="text" id="s-nome" v-model="newServico.nome_servico" required>
+                                        </div>
+                                        
+                                        <div class="input-group">
+                                            <label for="s-data"><i class="fas fa-calendar-alt"></i> Data do Serviço</label>
+                                            <input type="date" id="s-data" v-model="newServico.data" required>
+                                        </div>
+                                        
+                                        <div class="input-group">
+                                            <label for="s-detalhes"><i class="fas fa-info-circle"></i> Detalhes</label>
+                                            <textarea id="s-detalhes" v-model="newServico.detalhes" rows="2"></textarea>
+                                        </div>
+                                        
+                                    </div>
+                                    <div class="form-actions">
+                                        <button type="submit" class="button-primary">
+                                            <i class="fas fa-save"></i> {{ newServico.id ? 'Atualizar' : 'Cadastrar e Notificar' }}
+                                        </button>
+                                        <button type="button" class="btn-danger" @click="resetForm('Servicos')">
+                                            <i class="fas fa-eraser"></i> Limpar
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                            </section>
+                    </div>
+
+                </section>
+            </main>
+
+            <div v-if="showDeleteModal" class="modal-overlay" @click.self="closeModal">
+                <div class="modal-card">
+                    <h3>Confirmar Exclusão</h3>
+                    <p>Deseja excluir <strong v-if="itemToDelete">"{{ itemToDelete.nome || itemToDelete.nome_servico || 'este item' }}"</strong> da lista de {{ itemTypeToDelete }}s?</p>
+                    <div class="modal-actions">
+                        <button type="button" class="button-secondary" @click="closeModal">Cancelar</button>
+                        <button type="button" class="button-danger" @click="confirmDeletion">Sim, excluir</button>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script src="app.js"></script> 
+</body>
+</html>
